@@ -5,10 +5,16 @@ import '../models/product.dart';
 import 'qr_sheet_screen.dart';
 
 class HomeScreen extends StatefulWidget {
+  final int refreshToken;
   final ValueChanged<int> onNavigate;
   final VoidCallback onScan;
 
-  const HomeScreen({super.key, required this.onNavigate, required this.onScan});
+  const HomeScreen({
+    super.key,
+    this.refreshToken = 0,
+    required this.onNavigate,
+    required this.onScan,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -17,6 +23,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<Product> _lowStockProducts = [];
   int _productCount = 0;
+  String? _shopName;
 
   @override
   void initState() {
@@ -24,12 +31,26 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadData();
   }
 
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshToken != widget.refreshToken) {
+      _loadData();
+    }
+  }
+
   Future<void> _loadData() async {
-    final products = await DatabaseHelper.instance.getAllProducts();
+    final db = DatabaseHelper.instance;
+    final products = await db.getAllProducts();
+    final shopName = await db.getShopName();
+    final lowStockThreshold = await db.getLowStockThreshold();
+    if (!mounted) return;
     setState(() {
       _productCount = products.length;
-      _lowStockProducts =
-          products.where((p) => p.quantity <= 5).take(5).toList();
+      _shopName = shopName;
+      _lowStockProducts = products
+          .where((p) => p.quantity <= lowStockThreshold)
+          .toList();
     });
   }
 
@@ -41,57 +62,11 @@ class _HomeScreenState extends State<HomeScreen> {
         onRefresh: _loadData,
         child: CustomScrollView(
           slivers: [
-            // ── Navy Header ──
-            SliverAppBar(
-              expandedHeight: 120,
+            SliverPersistentHeader(
               pinned: true,
-              backgroundColor: AppColors.navy,
-              flexibleSpace: FlexibleSpaceBar(
-                background: Container(
-                  color: AppColors.navy,
-                  padding: const EdgeInsets.fromLTRB(20, 60, 20, 16),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          RichText(
-                            text: const TextSpan(
-                              style: TextStyle(
-                                  fontSize: 28, fontWeight: FontWeight.w800),
-                              children: [
-                                TextSpan(
-                                    text: 'Scan',
-                                    style: TextStyle(color: Colors.white)),
-                                TextSpan(
-                                    text: 'Sy',
-                                    style:
-                                        TextStyle(color: AppColors.amber)),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text('Your Shop Assistant',
-                              style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.6),
-                                  fontSize: 13)),
-                        ],
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        onPressed: () {},
-                        icon: const Icon(Icons.notifications_outlined,
-                            color: Colors.white),
-                      ),
-                      IconButton(
-                        onPressed: () {},
-                        icon: const Icon(Icons.search, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
+              delegate: _HomeHeaderDelegate(
+                shopName: _shopName ?? 'Your Shop Assistant',
+                topPadding: MediaQuery.paddingOf(context).top,
               ),
             ),
             SliverToBoxAdapter(
@@ -101,12 +76,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // ── TODAY'S OVERVIEW ──
-                    Text("TODAY'S OVERVIEW",
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textMuted,
-                            letterSpacing: 1.2)),
+                    Text(
+                      "TODAY'S OVERVIEW",
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textMuted,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     // Sales card
                     Container(
@@ -119,21 +97,30 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Total Sales Today',
-                              style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.85),
-                                  fontSize: 13)),
+                          Text(
+                            'Total Sales Today',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: 13,
+                            ),
+                          ),
                           const SizedBox(height: 4),
-                          const Text('₹ 0',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 32,
-                                  fontWeight: FontWeight.w800)),
+                          const Text(
+                            '₹ 0',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                           const SizedBox(height: 4),
-                          Text('Start scanning to create bills!',
-                              style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.7),
-                                  fontSize: 12)),
+                          Text(
+                            'Start scanning to create bills!',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.7),
+                              fontSize: 12,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -161,9 +148,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
                     const SizedBox(height: 28),
                     // ── QUICK ACTIONS ──
-                    const Text('Quick Actions',
-                        style: TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w700)),
+                    const Text(
+                      'Quick Actions',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 14),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -188,24 +179,22 @@ class _HomeScreenState extends State<HomeScreen> {
                           onTap: () async {
                             final products = await DatabaseHelper.instance
                                 .getAllProducts();
+                            if (!context.mounted) return;
                             if (products.isEmpty) {
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                      content:
-                                          Text('Add products first!')),
-                                );
-                              }
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Add products first!'),
+                                ),
+                              );
                               return;
                             }
-                            if (mounted) {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                    builder: (_) =>
-                                        QrSheetScreen(products: products)),
-                              );
-                            }
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    QrSheetScreen(products: products),
+                              ),
+                            );
                           },
                         ),
                         _QuickAction(
@@ -215,8 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           filled: false,
                           onTap: () {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('Coming soon!')),
+                              const SnackBar(content: Text('Coming soon!')),
                             );
                           },
                         ),
@@ -227,16 +215,23 @@ class _HomeScreenState extends State<HomeScreen> {
                     // ── NEEDS ATTENTION ──
                     Row(
                       children: [
-                        const Text('Needs Attention',
-                            style: TextStyle(
-                                fontSize: 18, fontWeight: FontWeight.w700)),
+                        const Text(
+                          'Needs Attention',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         const Spacer(),
                         TextButton(
                           onPressed: () => widget.onNavigate(1),
-                          child: Text('View All →',
-                              style: TextStyle(
-                                  color: AppColors.amber,
-                                  fontWeight: FontWeight.w600)),
+                          child: Text(
+                            'View All →',
+                            style: TextStyle(
+                              color: AppColors.amber,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -251,22 +246,26 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         child: Column(
                           children: [
-                            Icon(Icons.check_circle_outline,
-                                size: 40,
-                                color: AppColors.textMuted
-                                    .withValues(alpha: 0.4)),
+                            Icon(
+                              Icons.check_circle_outline,
+                              size: 40,
+                              color: AppColors.textMuted.withValues(alpha: 0.4),
+                            ),
                             const SizedBox(height: 8),
-                            Text('All stocked up!',
-                                style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 14)),
+                            Text(
+                              'All stocked up!',
+                              style: TextStyle(
+                                color: AppColors.textMuted,
+                                fontSize: 14,
+                              ),
+                            ),
                           ],
                         ),
                       )
                     else
-                      ...(_lowStockProducts.map((p) => _LowStockItem(
-                            product: p,
-                          ))),
+                      ...(_lowStockProducts.map(
+                        (p) => _LowStockItem(product: p),
+                      )),
                     const SizedBox(height: 80),
                   ],
                 ),
@@ -281,8 +280,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class _StatCard extends StatelessWidget {
   final String label, value, subtitle;
-  const _StatCard(
-      {required this.label, required this.value, required this.subtitle});
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.subtitle,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -295,18 +297,29 @@ class _StatCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label,
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.6), fontSize: 12)),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.6),
+              fontSize: 12,
+            ),
+          ),
           const SizedBox(height: 4),
-          Text(value,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800)),
-          Text(subtitle,
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.5), fontSize: 11)),
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          Text(
+            subtitle,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.5),
+              fontSize: 11,
+            ),
+          ),
         ],
       ),
     );
@@ -339,16 +352,19 @@ class _QuickAction extends StatelessWidget {
             height: 56,
             decoration: BoxDecoration(
               color: filled ? color : null,
-              border: filled ? null : Border.all(color: AppColors.creamDark, width: 2),
+              border: filled
+                  ? null
+                  : Border.all(color: AppColors.creamDark, width: 2),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Icon(icon,
-                color: filled ? Colors.white : color, size: 26),
+            child: Icon(icon, color: filled ? Colors.white : color, size: 26),
           ),
           const SizedBox(height: 8),
-          Text(label,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              textAlign: TextAlign.center),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
     );
@@ -384,15 +400,18 @@ class _LowStockItem extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(product.name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 15)),
+                Text(
+                  product.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                  ),
+                ),
                 Text(
                   isOut
                       ? 'Out of stock'
                       : 'Only ${product.quantity} units left',
-                  style:
-                      TextStyle(color: AppColors.textMuted, fontSize: 12),
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                 ),
               ],
             ),
@@ -417,5 +436,108 @@ class _LowStockItem extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _HomeHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final String shopName;
+  final double topPadding;
+
+  const _HomeHeaderDelegate({required this.shopName, required this.topPadding});
+
+  @override
+  double get minExtent => topPadding + 52;
+
+  @override
+  double get maxExtent => topPadding + 92;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final range = maxExtent - minExtent;
+    final expanded = range == 0
+        ? 0.0
+        : (1 - (shrinkOffset / range)).clamp(0.0, 1.0);
+    final collapsed = 1 - expanded;
+    final titleTop = _lerp(topPadding + 16, topPadding + 48, expanded);
+
+    return Container(
+      color: AppColors.navy,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            left: 20,
+            top: topPadding + 8,
+            child: IgnorePointer(
+              ignoring: expanded < 0.1,
+              child: Opacity(
+                opacity: expanded,
+                child: RichText(
+                  text: const TextSpan(
+                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                    children: [
+                      TextSpan(
+                        text: 'Scan',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      TextSpan(
+                        text: 'Sy',
+                        style: TextStyle(color: AppColors.amber),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 20,
+            top: topPadding + 22,
+            child: IgnorePointer(
+              ignoring: expanded < 0.1,
+              child: Opacity(
+                opacity: expanded,
+                child: IconButton(
+                  onPressed: () {},
+                  icon: const Icon(
+                    Icons.notifications_outlined,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            top: titleTop,
+            child: Text(
+              shopName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: _lerp(1, 0.62, expanded)),
+                fontSize: _lerp(16, 13, expanded),
+                fontWeight: collapsed > 0.5 ? FontWeight.w700 : FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  double _lerp(double start, double end, double t) {
+    return start + (end - start) * t;
+  }
+
+  @override
+  bool shouldRebuild(covariant _HomeHeaderDelegate oldDelegate) {
+    return oldDelegate.shopName != shopName ||
+        oldDelegate.topPadding != topPadding;
   }
 }

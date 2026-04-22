@@ -78,6 +78,7 @@ class CsvImporter {
             mrp: _getDouble(row, mapping['mrp']) ?? 0,
             quantity: _getInt(row, mapping['quantity']) ?? 0,
             supplier: _getString(row, mapping['supplier']),
+            source: ProductSource.imported,
           ),
         );
       } catch (_) {

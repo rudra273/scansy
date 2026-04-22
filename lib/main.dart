@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'db/database_helper.dart';
 import 'screens/home_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/bills_screen.dart';
-import 'screens/profile_screen.dart';
+import 'screens/store_screen.dart';
 import 'screens/scan_screen.dart';
+import 'screens/welcome_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.light,
-  ));
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+    ),
+  );
   runApp(const ScansyApp());
 }
 
@@ -71,7 +75,9 @@ class ScansyApp extends StatelessWidget {
         cardTheme: CardThemeData(
           elevation: 0,
           color: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
@@ -79,7 +85,51 @@ class ScansyApp extends StatelessWidget {
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
-      home: const AppShell(),
+      home: const AppGate(),
+    );
+  }
+}
+
+class AppGate extends StatefulWidget {
+  const AppGate({super.key});
+
+  @override
+  State<AppGate> createState() => _AppGateState();
+}
+
+class _AppGateState extends State<AppGate> {
+  late Future<String?> _shopNameFuture;
+  bool _setupComplete = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _shopNameFuture = DatabaseHelper.instance.getShopName();
+  }
+
+  void _enterApp() {
+    setState(() => _setupComplete = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_setupComplete) return const AppShell();
+
+    return FutureBuilder<String?>(
+      future: _shopNameFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            backgroundColor: AppColors.cream,
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final shopName = snapshot.data?.trim();
+        if (shopName != null && shopName.isNotEmpty) {
+          return const AppShell();
+        }
+        return WelcomeScreen(onComplete: _enterApp);
+      },
     );
   }
 }
@@ -93,21 +143,18 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _currentIndex = 0;
+  int _homeRefreshToken = 0;
+  int _productsRefreshToken = 0;
+  int _storeRefreshToken = 0;
 
-  late final List<Widget> _pages;
-
-  @override
-  void initState() {
-    super.initState();
-    _pages = [
-      HomeScreen(onNavigate: _switchTab, onScan: _openScanner),
-      const ProductsScreen(),
-      const BillsScreen(),
-      const ProfileScreen(),
-    ];
+  void _switchTab(int index) {
+    setState(() {
+      _currentIndex = index;
+      if (index == 0) _homeRefreshToken++;
+      if (index == 1) _productsRefreshToken++;
+      if (index == 3) _storeRefreshToken++;
+    });
   }
-
-  void _switchTab(int index) => setState(() => _currentIndex = index);
 
   void _openScanner() {
     Navigator.push(
@@ -121,8 +168,19 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final pages = [
+      HomeScreen(
+        refreshToken: _homeRefreshToken,
+        onNavigate: _switchTab,
+        onScan: _openScanner,
+      ),
+      ProductsScreen(refreshToken: _productsRefreshToken),
+      const BillsScreen(),
+      StoreScreen(refreshToken: _storeRefreshToken),
+    ];
+
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: _pages),
+      body: IndexedStack(index: _currentIndex, children: pages),
       bottomNavigationBar: _BottomNavBar(
         currentIndex: _currentIndex,
         onTabTap: _switchTab,
@@ -164,17 +222,19 @@ class _BottomNavBar extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _NavItem(
-                  icon: Icons.home_outlined,
-                  activeIcon: Icons.home,
-                  label: 'Home',
-                  isActive: currentIndex == 0,
-                  onTap: () => onTabTap(0)),
+                icon: Icons.home_outlined,
+                activeIcon: Icons.home,
+                label: 'Home',
+                isActive: currentIndex == 0,
+                onTap: () => onTabTap(0),
+              ),
               _NavItem(
-                  icon: Icons.inventory_2_outlined,
-                  activeIcon: Icons.inventory_2,
-                  label: 'Products',
-                  isActive: currentIndex == 1,
-                  onTap: () => onTabTap(1)),
+                icon: Icons.inventory_2_outlined,
+                activeIcon: Icons.inventory_2,
+                label: 'Products',
+                isActive: currentIndex == 1,
+                onTap: () => onTabTap(1),
+              ),
               // Center Scan Button
               GestureDetector(
                 onTap: onScanTap,
@@ -193,22 +253,27 @@ class _BottomNavBar extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: const Icon(Icons.qr_code_scanner_rounded,
-                      color: Colors.white, size: 28),
+                  child: const Icon(
+                    Icons.qr_code_scanner_rounded,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                 ),
               ),
               _NavItem(
-                  icon: Icons.receipt_long_outlined,
-                  activeIcon: Icons.receipt_long,
-                  label: 'Bills',
-                  isActive: currentIndex == 2,
-                  onTap: () => onTabTap(2)),
+                icon: Icons.receipt_long_outlined,
+                activeIcon: Icons.receipt_long,
+                label: 'Bills',
+                isActive: currentIndex == 2,
+                onTap: () => onTabTap(2),
+              ),
               _NavItem(
-                  icon: Icons.person_outline,
-                  activeIcon: Icons.person,
-                  label: 'Profile',
-                  isActive: currentIndex == 3,
-                  onTap: () => onTabTap(3)),
+                icon: Icons.storefront_outlined,
+                activeIcon: Icons.storefront,
+                label: 'Store',
+                isActive: currentIndex == 3,
+                onTap: () => onTabTap(3),
+              ),
             ],
           ),
         ),

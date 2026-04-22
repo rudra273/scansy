@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:excel/excel.dart' as xl;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scansy/models/product.dart';
 import 'package:scansy/utils/csv_importer.dart';
 
 void main() {
@@ -26,6 +27,7 @@ void main() {
     expect(products.first.mrp, 55.5);
     expect(products.first.quantity, 12);
     expect(products.first.supplier, 'Acme');
+    expect(products.first.source, ProductSource.imported);
   });
 
   test('finds xlsx headers below title rows', () async {
