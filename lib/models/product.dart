@@ -2,57 +2,72 @@ import 'dart:convert';
 
 class Product {
   final int? id;
+  final String? itemCode;
   final String name;
+  final String? category;
   final double mrp;
   final int quantity;
+  final String? supplier;
   final DateTime createdAt;
 
   Product({
     this.id,
+    this.itemCode,
     required this.name,
+    this.category,
     required this.mrp,
     required this.quantity,
+    this.supplier,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
-  Map<String, dynamic> toMap() {
-    return {
-      'id': id,
-      'name': name,
-      'mrp': mrp,
-      'quantity': quantity,
-      'created_at': createdAt.toIso8601String(),
-    };
-  }
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'item_code': itemCode,
+        'name': name,
+        'category': category,
+        'mrp': mrp,
+        'quantity': quantity,
+        'supplier': supplier,
+        'created_at': createdAt.toIso8601String(),
+      };
 
-  factory Product.fromMap(Map<String, dynamic> map) {
-    return Product(
-      id: map['id'] as int?,
-      name: map['name'] as String,
-      mrp: (map['mrp'] as num).toDouble(),
-      quantity: map['quantity'] as int,
-      createdAt: DateTime.parse(map['created_at'] as String),
-    );
-  }
+  factory Product.fromMap(Map<String, dynamic> map) => Product(
+        id: map['id'] as int?,
+        itemCode: map['item_code'] as String?,
+        name: map['name'] as String,
+        category: map['category'] as String?,
+        mrp: (map['mrp'] as num).toDouble(),
+        quantity: map['quantity'] as int,
+        supplier: map['supplier'] as String?,
+        createdAt: DateTime.parse(map['created_at'] as String),
+      );
 
   Product copyWith({
     int? id,
+    String? itemCode,
     String? name,
+    String? category,
     double? mrp,
     int? quantity,
+    String? supplier,
     DateTime? createdAt,
-  }) {
-    return Product(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      mrp: mrp ?? this.mrp,
-      quantity: quantity ?? this.quantity,
-      createdAt: createdAt ?? this.createdAt,
-    );
-  }
+  }) =>
+      Product(
+        id: id ?? this.id,
+        itemCode: itemCode ?? this.itemCode,
+        name: name ?? this.name,
+        category: category ?? this.category,
+        mrp: mrp ?? this.mrp,
+        quantity: quantity ?? this.quantity,
+        supplier: supplier ?? this.supplier,
+        createdAt: createdAt ?? this.createdAt,
+      );
 
-  /// Encodes product info as JSON for QR code
   String toQrData() {
-    return jsonEncode({'name': name, 'mrp': mrp, 'qty': quantity});
+    final map = <String, dynamic>{'name': name, 'mrp': mrp, 'qty': quantity};
+    if (itemCode != null) map['code'] = itemCode;
+    if (category != null) map['cat'] = category;
+    return jsonEncode(map);
   }
 }

@@ -13,9 +13,13 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
+  static const _scanCooldown = Duration(seconds: 1);
+  static const _invalidScanCooldown = Duration(seconds: 2);
+
   final MobileScannerController _camController = MobileScannerController();
   final List<BillItem> _items = [];
   bool _isProcessing = false;
+  bool _showAddedStatus = false;
   String? _lastScanned;
 
   double get _total => _items.fold(0, (sum, i) => sum + i.subtotal);
@@ -44,7 +48,8 @@ class _ScanScreenState extends State<ScanScreen> {
 
       // Check if already in list
       final existing = _items.indexWhere(
-          (i) => i.productName.toLowerCase() == name.toLowerCase());
+        (i) => i.productName.toLowerCase() == name.toLowerCase(),
+      );
 
       setState(() {
         if (existing >= 0) {
@@ -52,26 +57,34 @@ class _ScanScreenState extends State<ScanScreen> {
         } else {
           _items.add(BillItem(productName: name, mrp: mrp));
         }
+        _showAddedStatus = true;
       });
 
       HapticFeedback.mediumImpact();
-
-      // Allow next scan after delay
-      Future.delayed(const Duration(seconds: 1), () {
-        if (mounted) {
-          setState(() {
-            _isProcessing = false;
-            _lastScanned = null;
-          });
-        }
-      });
+      _allowNextScanAfter(_scanCooldown);
     } catch (_) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invalid QR code')),
-      );
-      setState(() => _isProcessing = false);
-      _lastScanned = null;
+      setState(() => _showAddedStatus = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Invalid QR code'),
+            duration: _invalidScanCooldown,
+          ),
+        );
+      _allowNextScanAfter(_invalidScanCooldown);
     }
+  }
+
+  void _allowNextScanAfter(Duration duration) {
+    Future.delayed(duration, () {
+      if (!mounted) return;
+      setState(() {
+        _isProcessing = false;
+        _showAddedStatus = false;
+        _lastScanned = null;
+      });
+    });
   }
 
   Future<void> _completeBill() async {
@@ -89,8 +102,11 @@ class _ScanScreenState extends State<ScanScreen> {
         context: context,
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
-          icon: const Icon(Icons.check_circle,
-              color: AppColors.success, size: 48),
+          icon: const Icon(
+            Icons.check_circle,
+            color: AppColors.success,
+            size: 48,
+          ),
           title: const Text('Bill Created!'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -98,7 +114,9 @@ class _ScanScreenState extends State<ScanScreen> {
               Text(
                 '₹${_total.toStringAsFixed(2)}',
                 style: const TextStyle(
-                    fontSize: 32, fontWeight: FontWeight.w800),
+                  fontSize: 32,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -113,8 +131,7 @@ class _ScanScreenState extends State<ScanScreen> {
                 Navigator.pop(ctx);
                 Navigator.pop(context);
               },
-              style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.navy),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.navy),
               child: const Text('Done'),
             ),
           ],
@@ -135,16 +152,20 @@ class _ScanScreenState extends State<ScanScreen> {
     return Scaffold(
       backgroundColor: AppColors.navy,
       appBar: AppBar(
-        title: const Text('Scan & Bill',
-            style: TextStyle(fontWeight: FontWeight.w700)),
+        title: const Text(
+          'Scan & Bill',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
         backgroundColor: AppColors.navy,
         foregroundColor: Colors.white,
         actions: [
           if (_items.isNotEmpty)
             TextButton(
               onPressed: () => setState(() => _items.clear()),
-              child: const Text('Clear',
-                  style: TextStyle(color: AppColors.amber)),
+              child: const Text(
+                'Clear',
+                style: TextStyle(color: AppColors.amber),
+              ),
             ),
         ],
       ),
@@ -157,15 +178,14 @@ class _ScanScreenState extends State<ScanScreen> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                  color: AppColors.amber.withValues(alpha: 0.5), width: 2),
+                color: AppColors.amber.withValues(alpha: 0.5),
+                width: 2,
+              ),
             ),
             clipBehavior: Clip.antiAlias,
             child: Stack(
               children: [
-                MobileScanner(
-                  controller: _camController,
-                  onDetect: _onDetect,
-                ),
+                MobileScanner(controller: _camController, onDetect: _onDetect),
                 // Scan overlay
                 Center(
                   child: Container(
@@ -173,14 +193,15 @@ class _ScanScreenState extends State<ScanScreen> {
                     height: 200,
                     decoration: BoxDecoration(
                       border: Border.all(
-                          color: AppColors.amber.withValues(alpha: 0.7),
-                          width: 2),
+                        color: AppColors.amber.withValues(alpha: 0.7),
+                        width: 2,
+                      ),
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
                 ),
                 // Status indicator
-                if (_isProcessing)
+                if (_showAddedStatus)
                   Positioned(
                     bottom: 12,
                     left: 0,
@@ -188,15 +209,20 @@ class _ScanScreenState extends State<ScanScreen> {
                     child: Center(
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.success,
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Text('✓ Item added!',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600)),
+                        child: const Text(
+                          '✓ Item added!',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -209,7 +235,9 @@ class _ScanScreenState extends State<ScanScreen> {
                 ? 'Point camera at product QR code'
                 : '${_items.length} item${_items.length != 1 ? 's' : ''} scanned',
             style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.6), fontSize: 13),
+              color: Colors.white.withValues(alpha: 0.6),
+              fontSize: 13,
+            ),
           ),
           const SizedBox(height: 12),
           // ── Scanned Items List ──
@@ -224,14 +252,19 @@ class _ScanScreenState extends State<ScanScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.qr_code_scanner,
-                              size: 48,
-                              color:
-                                  AppColors.textMuted.withValues(alpha: 0.3)),
+                          Icon(
+                            Icons.qr_code_scanner,
+                            size: 48,
+                            color: AppColors.textMuted.withValues(alpha: 0.3),
+                          ),
                           const SizedBox(height: 12),
-                          Text('No items scanned yet',
-                              style: TextStyle(
-                                  color: AppColors.textMuted, fontSize: 14)),
+                          Text(
+                            'No items scanned yet',
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 14,
+                            ),
+                          ),
                         ],
                       ),
                     )
@@ -251,19 +284,22 @@ class _ScanScreenState extends State<ScanScreen> {
                             children: [
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(item.productName,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 15)),
+                                    Text(
+                                      item.productName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 15,
+                                      ),
+                                    ),
                                     const SizedBox(height: 2),
                                     Text(
                                       '₹${item.mrp.toStringAsFixed(2)} each',
                                       style: TextStyle(
-                                          color: AppColors.textMuted,
-                                          fontSize: 12),
+                                        color: AppColors.textMuted,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -278,20 +314,26 @@ class _ScanScreenState extends State<ScanScreen> {
                                   children: [
                                     IconButton(
                                       onPressed: () => _updateQty(i, -1),
-                                      icon: const Icon(Icons.remove,
-                                          size: 18),
+                                      icon: const Icon(Icons.remove, size: 18),
                                       constraints: const BoxConstraints(
-                                          minWidth: 36, minHeight: 36),
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
                                     ),
-                                    Text('${item.quantity}',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 16)),
+                                    Text(
+                                      '${item.quantity}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 16,
+                                      ),
+                                    ),
                                     IconButton(
                                       onPressed: () => _updateQty(i, 1),
                                       icon: const Icon(Icons.add, size: 18),
                                       constraints: const BoxConstraints(
-                                          minWidth: 36, minHeight: 36),
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -301,8 +343,9 @@ class _ScanScreenState extends State<ScanScreen> {
                               Text(
                                 '₹${item.subtotal.toStringAsFixed(2)}',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 15),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
                               ),
                             ],
                           ),
@@ -320,8 +363,10 @@ class _ScanScreenState extends State<ScanScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: SafeArea(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.navy,
                     borderRadius: BorderRadius.circular(16),
@@ -332,30 +377,41 @@ class _ScanScreenState extends State<ScanScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Total',
-                              style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.7),
-                                  fontSize: 12)),
-                          Text('₹${_total.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w800)),
+                          Text(
+                            'Total',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.7),
+                              fontSize: 12,
+                            ),
+                          ),
+                          Text(
+                            '₹${_total.toStringAsFixed(2)}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ],
                       ),
                       const Spacer(),
                       FilledButton.icon(
                         onPressed: _completeBill,
                         icon: const Icon(Icons.check_rounded),
-                        label: const Text('Complete Bill',
-                            style: TextStyle(fontWeight: FontWeight.w600)),
+                        label: const Text(
+                          'Complete Bill',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                         style: FilledButton.styleFrom(
                           backgroundColor: AppColors.amber,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 14),
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
                           shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12)),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                     ],

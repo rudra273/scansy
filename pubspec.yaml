@@ -52,6 +52,13 @@ dependencies:
   # Formatting
   intl: ^0.20.2
 
+  # CSV & Excel import
+  file_picker: ^11.0.2
+  csv: ^6.0.0
+  excel: ^4.0.6
+  archive: ^3.6.1
+  xml: ^6.6.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

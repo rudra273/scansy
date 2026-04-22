@@ -17,17 +17,24 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 2,
-        onCreate: _createDB, onUpgrade: _upgradeDB);
+    return await openDatabase(
+      path,
+      version: 3,
+      onCreate: _createDB,
+      onUpgrade: _upgradeDB,
+    );
   }
 
   Future<void> _createDB(Database db, int version) async {
     await db.execute('''
       CREATE TABLE products(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_code TEXT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        category TEXT,
         mrp REAL NOT NULL,
         quantity INTEGER NOT NULL,
+        supplier TEXT,
         created_at TEXT NOT NULL
       )
     ''');
@@ -36,6 +43,11 @@ class DatabaseHelper {
 
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) await _createBillTables(db);
+    if (oldVersion < 3) {
+      await db.execute('ALTER TABLE products ADD COLUMN item_code TEXT');
+      await db.execute('ALTER TABLE products ADD COLUMN category TEXT');
+      await db.execute('ALTER TABLE products ADD COLUMN supplier TEXT');
+    }
   }
 
   Future<void> _createBillTables(Database db) async {
@@ -63,8 +75,11 @@ class DatabaseHelper {
   // ── Product CRUD ──
   Future<int> insertProduct(Product product) async {
     final db = await database;
-    return await db.insert('products', product.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.abort);
+    return await db.insert(
+      'products',
+      product.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.abort,
+    );
   }
 
   Future<List<Product>> getAllProducts() async {
@@ -75,23 +90,111 @@ class DatabaseHelper {
 
   Future<bool> isNameUnique(String name, {int? excludeId}) async {
     final db = await database;
-    final result = await db.query('products',
-        where: excludeId != null
-            ? 'LOWER(name) = LOWER(?) AND id != ?'
-            : 'LOWER(name) = LOWER(?)',
-        whereArgs: excludeId != null ? [name, excludeId] : [name]);
+    final result = await db.query(
+      'products',
+      where: excludeId != null
+          ? 'LOWER(name) = LOWER(?) AND id != ?'
+          : 'LOWER(name) = LOWER(?)',
+      whereArgs: excludeId != null ? [name, excludeId] : [name],
+    );
     return result.isEmpty;
   }
 
   Future<int> updateProduct(Product product) async {
     final db = await database;
-    return await db.update('products', product.toMap(),
-        where: 'id = ?', whereArgs: [product.id]);
+    return await db.update(
+      'products',
+      product.toMap(),
+      where: 'id = ?',
+      whereArgs: [product.id],
+    );
   }
 
   Future<int> deleteProduct(int id) async {
     final db = await database;
     return await db.delete('products', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<List<String>> getCategories() async {
+    final db = await database;
+    final r = await db.rawQuery(
+      'SELECT DISTINCT category FROM products WHERE category IS NOT NULL ORDER BY category',
+    );
+    return r.map((m) => m['category'] as String).toList();
+  }
+
+  // ── Bulk Import ──
+  Future<int> replaceAllProducts(List<Product> products) async {
+    final db = await database;
+    final cleanProducts = _uniqueProductsByName(products);
+
+    return db.transaction((txn) async {
+      await txn.delete('products');
+      int count = 0;
+      for (final p in cleanProducts) {
+        await txn.insert(
+          'products',
+          p.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        count++;
+      }
+      return count;
+    });
+  }
+
+  Future<Map<String, int>> mergeProducts(List<Product> products) async {
+    final db = await database;
+    final cleanProducts = _uniqueProductsByName(products);
+
+    return db.transaction((txn) async {
+      int added = 0, updated = 0;
+      for (final p in cleanProducts) {
+        // Try to match by item_code first, then by name
+        List<Map<String, dynamic>> existing = [];
+        if (p.itemCode != null && p.itemCode!.isNotEmpty) {
+          existing = await txn.query(
+            'products',
+            where: 'item_code = ?',
+            whereArgs: [p.itemCode],
+          );
+        }
+        if (existing.isEmpty) {
+          existing = await txn.query(
+            'products',
+            where: 'LOWER(name) = LOWER(?)',
+            whereArgs: [p.name],
+          );
+        }
+
+        if (existing.isNotEmpty) {
+          final existingId = existing.first['id'] as int;
+          await txn.update(
+            'products',
+            p.copyWith(id: existingId).toMap(),
+            where: 'id = ?',
+            whereArgs: [existingId],
+          );
+          updated++;
+        } else {
+          await txn.insert(
+            'products',
+            p.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          added++;
+        }
+      }
+      return {'added': added, 'updated': updated};
+    });
+  }
+
+  List<Product> _uniqueProductsByName(List<Product> products) {
+    final byName = <String, Product>{};
+    for (final product in products) {
+      byName[product.name.trim().toLowerCase()] = product;
+    }
+    return byName.values.toList();
   }
 
   // ── Bill CRUD ──
@@ -109,8 +212,11 @@ class DatabaseHelper {
     final billMaps = await db.query('bills', orderBy: 'created_at DESC');
     final bills = <Bill>[];
     for (final map in billMaps) {
-      final itemMaps = await db.query('bill_items',
-          where: 'bill_id = ?', whereArgs: [map['id']]);
+      final itemMaps = await db.query(
+        'bill_items',
+        where: 'bill_id = ?',
+        whereArgs: [map['id']],
+      );
       final items = itemMaps.map((m) => BillItem.fromMap(m)).toList();
       bills.add(Bill.fromMap(map, items));
     }
@@ -133,7 +239,8 @@ class DatabaseHelper {
     final db = await database;
     final today = DateTime.now().toIso8601String().substring(0, 10);
     final r = await db.rawQuery(
-        "SELECT COALESCE(SUM(total_amount),0) as s FROM bills WHERE created_at LIKE '$today%'");
+      "SELECT COALESCE(SUM(total_amount),0) as s FROM bills WHERE created_at LIKE '$today%'",
+    );
     return (r.first['s'] as num).toDouble();
   }
 }
